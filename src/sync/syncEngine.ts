@@ -126,7 +126,23 @@ async function pushQueueItem(
       p_actual_start_at: s.actualStartAt,
       p_device_id: s.deviceId,
     });
-    if (error) throw error;
+    if (error) {
+      // Fallback to direct upsert if RPC fails (e.g., block not yet on server)
+      const { error: upsertErr } = await supabase.from('tracking_sessions').upsert({
+        id: s.id,
+        user_id: userId,
+        block_id: s.blockId,
+        category: s.category,
+        actual_start_at: s.actualStartAt,
+        actual_end_at: s.actualEndAt,
+        actual_duration_seconds: s.actualDurationSeconds,
+        status: s.status,
+        device_id: s.deviceId,
+        updated_at: s.updatedAt,
+      });
+      if (upsertErr) throw upsertErr;
+      return { conflict: null };
+    }
     if (data && data.conflict) {
       return {
         conflict: {

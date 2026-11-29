@@ -29,16 +29,23 @@ export function useLedger() {
 
   const reloadAll = useCallback(async () => {
     let activeUid = await repository.getActiveUserId();
+    let isAuthenticated = false;
     if (supabase) {
       const { data } = await supabase.auth.getSession();
       if (data.session?.user?.id) {
         activeUid = data.session.user.id;
+        isAuthenticated = true;
         await repository.setActiveUserId(activeUid);
       }
     }
 
     const loadedSettings = await repository.getOrCreateSettings(activeUid);
     const todayKey = getLocalDateKey(new Date().toISOString(), loadedSettings.timezone);
+
+    // Pull/push with Supabase before generating today's schedule so devices share the same block IDs
+    if (isAuthenticated && (typeof navigator === 'undefined' || navigator.onLine)) {
+      await runSyncCycle(activeUid);
+    }
 
     // Drain any native Android widget actions recorded while app was backgrounded
     const widgetActions = await drainWidgetPendingActions();
@@ -120,6 +127,22 @@ export function useLedger() {
 
   useEffect(() => {
     void reloadAll();
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        void reloadAll();
+      }
+    };
+
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    window.addEventListener('online', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    return () => {
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      window.removeEventListener('online', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
   }, [reloadAll]);
 
   const triggerSync = useCallback(async () => {
