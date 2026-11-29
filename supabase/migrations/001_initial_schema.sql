@@ -86,6 +86,10 @@ CREATE POLICY "Users manage own blocks" ON daily_blocks
 CREATE POLICY "Users manage own sessions" ON tracking_sessions
   FOR ALL USING (auth.uid() = user_id) WITH CHECK (auth.uid() = user_id);
 
+-- 5b. Grant API role permissions (needed if auto-grant was unchecked on project creation)
+GRANT USAGE ON SCHEMA public TO authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE user_settings, schedule_templates, daily_blocks, tracking_sessions TO authenticated;
+
 -- 6. Atomic Server-Side Start RPC
 CREATE OR REPLACE FUNCTION start_tracking_session(
   p_session_id uuid,
