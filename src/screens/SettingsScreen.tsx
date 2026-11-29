@@ -283,7 +283,9 @@ export function SettingsScreen({
           </div>
           <div className="border-2 border-ink bg-canvas p-2.5">
             <div className="opacity-70 uppercase">Pending Queue</div>
-            <div className="tabular-nums">{syncStatus?.pendingCount ?? 0} items</div>
+            <div className="tabular-nums">
+              {(syncStatus?.pendingCount ?? 0) + (syncStatus?.failedCount ?? 0)} items
+            </div>
           </div>
           <div className="border-2 border-ink bg-canvas p-2.5">
             <div className="opacity-70 uppercase">Conflicts</div>
@@ -298,6 +300,12 @@ export function SettingsScreen({
             </div>
           </div>
         </div>
+
+        {syncStatus?.lastSyncError && (
+          <div className="border-2 border-ink bg-interrupted px-3 py-2 text-xs font-bold">
+            Sync Error: {syncStatus.lastSyncError}
+          </div>
+        )}
 
         {!isSupabaseConfigured ? (
           <p className="text-xs font-bold opacity-75">

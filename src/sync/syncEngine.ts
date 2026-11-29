@@ -12,12 +12,17 @@ export interface SyncStatus {
   configured: boolean;
   authenticated: boolean;
   pendingCount: number;
+  failedCount: number;
   conflictsCount: number;
   lastSyncedAt: string | null;
+  lastSyncError: string | null;
 }
+
+let activeSyncPromise: Promise<{ pushed: number; conflicts: SyncConflict[] }> | null = null;
 
 export async function getSyncStatus(): Promise<SyncStatus> {
   const pendingCount = await db.syncQueue.where('status').equals('pending').count();
+  const failedCount = await db.syncQueue.where('status').equals('failed').count();
   const conflictsMeta = await db.syncMeta.get('conflicts');
   const conflictsCount = Array.isArray(conflictsMeta?.value)
     ? conflictsMeta.value.length
@@ -25,6 +30,9 @@ export async function getSyncStatus(): Promise<SyncStatus> {
   const lastMeta = await db.syncMeta.get('lastSyncedAt');
   const lastSyncedAt =
     typeof lastMeta?.value === 'string' ? lastMeta.value : null;
+  const errMeta = await db.syncMeta.get('lastSyncError');
+  const lastSyncError =
+    typeof errMeta?.value === 'string' ? errMeta.value : null;
 
   let authenticated = false;
   if (supabase) {
@@ -37,16 +45,31 @@ export async function getSyncStatus(): Promise<SyncStatus> {
     configured: isSupabaseConfigured,
     authenticated,
     pendingCount,
+    failedCount,
     conflictsCount,
     lastSyncedAt,
+    lastSyncError,
   };
 }
 
 /**
- * Processes pending outbox items against Supabase with conflict detection
- * and atomic single-active-session RPC enforcement.
+ * Processes pending and failed outbox items against Supabase with conflict detection
+ * and atomic single-active-session RPC enforcement. Serialized via activeSyncPromise.
  */
 export async function runSyncCycle(userId: string): Promise<{
+  pushed: number;
+  conflicts: SyncConflict[];
+}> {
+  if (activeSyncPromise) {
+    return activeSyncPromise;
+  }
+  activeSyncPromise = executeSyncCycle(userId).finally(() => {
+    activeSyncPromise = null;
+  });
+  return activeSyncPromise;
+}
+
+async function executeSyncCycle(userId: string): Promise<{
   pushed: number;
   conflicts: SyncConflict[];
 }> {
@@ -59,15 +82,16 @@ export async function runSyncCycle(userId: string): Promise<{
     return { pushed: 0, conflicts: [] };
   }
 
-  const pendingItems = await db.syncQueue
+  const queueItems = await db.syncQueue
     .where('status')
-    .equals('pending')
+    .anyOf(['pending', 'failed'])
     .sortBy('seq');
 
   let pushed = 0;
   const newConflicts: SyncConflict[] = [];
+  let lastError: string | null = null;
 
-  for (const item of pendingItems) {
+  for (const item of queueItems) {
     try {
       const outcome = await pushQueueItem(item, userId);
       if (outcome.conflict) {
@@ -85,10 +109,12 @@ export async function runSyncCycle(userId: string): Promise<{
         pushed += 1;
       }
     } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      lastError = msg;
       if (item.seq !== undefined) {
         await db.syncQueue.update(item.seq, {
           status: 'failed',
-          errorMessage: err instanceof Error ? err.message : 'Sync failed',
+          errorMessage: msg,
         });
       }
     }
@@ -105,8 +131,14 @@ export async function runSyncCycle(userId: string): Promise<{
     });
   }
 
-  await pullLatestFromServer(userId);
-  await db.syncMeta.put({ key: 'lastSyncedAt', value: new Date().toISOString() });
+  try {
+    await pullLatestFromServer(userId);
+    await db.syncMeta.put({ key: 'lastSyncedAt', value: new Date().toISOString() });
+    await db.syncMeta.put({ key: 'lastSyncError', value: lastError });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    await db.syncMeta.put({ key: 'lastSyncError', value: msg });
+  }
 
   return { pushed, conflicts: newConflicts };
 }
@@ -256,12 +288,30 @@ async function pushQueueItem(
 async function pullLatestFromServer(userId: string): Promise<void> {
   if (!supabase) return;
 
-  const { data: blocks } = await supabase
+  const { data: blocks, error: blocksErr } = await supabase
     .from('daily_blocks')
     .select('*')
     .eq('user_id', userId);
 
+  if (blocksErr) throw blocksErr;
+
   if (blocks && blocks.length > 0) {
+    const serverIds = new Set(blocks.map((r) => r.id as string));
+    const localBlocks = await db.dailyBlocks.where('userId').equals(userId).toArray();
+    const localSessions = await db.trackingSessions.where('userId').equals(userId).toArray();
+    const referencedBlockIds = new Set(
+      localSessions.map((s) => s.blockId).filter((id): id is string => Boolean(id))
+    );
+
+    // Remove duplicate unreferenced pending blocks that aren't on the server
+    const staleIds = localBlocks
+      .filter((b) => !serverIds.has(b.id) && b.status === 'pending' && !referencedBlockIds.has(b.id))
+      .map((b) => b.id);
+
+    if (staleIds.length > 0) {
+      await db.dailyBlocks.bulkDelete(staleIds);
+    }
+
     await db.dailyBlocks.bulkPut(
       blocks.map((r) => ({
         id: r.id,
@@ -276,10 +326,12 @@ async function pullLatestFromServer(userId: string): Promise<void> {
     );
   }
 
-  const { data: sessions } = await supabase
+  const { data: sessions, error: sessionsErr } = await supabase
     .from('tracking_sessions')
     .select('*')
     .eq('user_id', userId);
+
+  if (sessionsErr) throw sessionsErr;
 
   if (sessions && sessions.length > 0) {
     await db.trackingSessions.bulkPut(

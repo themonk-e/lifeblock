@@ -75,6 +75,14 @@ export function useLedger() {
 
     await repository.ensureScheduleForDate(activeUid, todayKey, loadedSettings);
 
+    // Push newly generated schedule blocks if authenticated & online
+    if (isAuthenticated && (typeof navigator === 'undefined' || navigator.onLine)) {
+      const pendingNow = await repository.getPendingSyncCount();
+      if (pendingNow > 0) {
+        await runSyncCycle(activeUid);
+      }
+    }
+
     const [loadedTemplates, allBlocks, allSessions, sStatus, loadedConflicts] =
       await Promise.all([
         repository.getTemplates(activeUid),
