@@ -20,6 +20,21 @@ export interface SyncStatus {
 
 let activeSyncPromise: Promise<{ pushed: number; conflicts: SyncConflict[] }> | null = null;
 
+function formatSyncError(err: unknown): string {
+  if (err instanceof Error) return err.message;
+  if (err && typeof err === 'object') {
+    const e = err as { message?: string; code?: string; details?: string; hint?: string };
+    const parts = [e.code, e.message, e.details, e.hint].filter(Boolean);
+    if (parts.length > 0) return parts.join(' — ');
+    try {
+      return JSON.stringify(err);
+    } catch {
+      return String(err);
+    }
+  }
+  return String(err);
+}
+
 export async function getSyncStatus(): Promise<SyncStatus> {
   const pendingCount = await db.syncQueue.where('status').equals('pending').count();
   const failedCount = await db.syncQueue.where('status').equals('failed').count();
@@ -109,7 +124,7 @@ async function executeSyncCycle(userId: string): Promise<{
         pushed += 1;
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err);
+      const msg = formatSyncError(err);
       lastError = msg;
       if (item.seq !== undefined) {
         await db.syncQueue.update(item.seq, {
@@ -136,7 +151,7 @@ async function executeSyncCycle(userId: string): Promise<{
     await db.syncMeta.put({ key: 'lastSyncedAt', value: new Date().toISOString() });
     await db.syncMeta.put({ key: 'lastSyncError', value: lastError });
   } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
+    const msg = formatSyncError(err);
     await db.syncMeta.put({ key: 'lastSyncError', value: msg });
   }
 
