@@ -1,0 +1,45 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html,
+  body {
+    background-color: #F4F0E6;
+    color: #171717;
+    font-feature-settings: 'cv02', 'cv03', 'cv04', 'cv11';
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.brutal-card {
+  border: 2px solid #171717;
+  box-shadow: 4px 4px 0px #171717;
+  border-radius: 2px;
+}
+
+.brutal-card-sm {
+  border: 2px solid #171717;
+  box-shadow: 2px 2px 0px #171717;
+  border-radius: 2px;
+}
+
+.brutal-btn {
+  border: 2px solid #171717;
+  box-shadow: 2px 2px 0px #171717;
+  border-radius: 2px;
+  transition: transform 80ms ease, box-shadow 80ms ease;
+}
+
+.brutal-btn:active:not(:disabled) {
+  transform: translate(2px, 2px);
+  box-shadow: 0px 0px 0px #171717;
+}
+
+.brutal-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
