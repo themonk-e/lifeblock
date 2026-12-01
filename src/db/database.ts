@@ -6,11 +6,26 @@ import {
   UserSettings,
 } from '../core/types';
 
+import {
+  LearningNote,
+  LearningProgram,
+  LearningProgress,
+  LearningSessionLink,
+  OptionalStretchSession,
+  PlannedLearningSession,
+} from '../features/learning/domain/learning.types';
+
 export type SyncEntityType =
   | 'user_settings'
   | 'schedule_templates'
   | 'daily_blocks'
-  | 'tracking_sessions';
+  | 'tracking_sessions'
+  | 'learning_programs'
+  | 'planned_learning_sessions'
+  | 'learning_progress'
+  | 'learning_session_links'
+  | 'learning_notes'
+  | 'optional_stretch_sessions';
 
 export type SyncOperation = 'upsert' | 'rpc_start';
 
@@ -47,6 +62,12 @@ export class LifeBlockDatabase extends Dexie {
   trackingSessions!: Table<TrackingSession, string>;
   syncQueue!: Table<SyncQueueItem, number>;
   syncMeta!: Table<SyncMetaRecord, string>;
+  learningPrograms!: Table<LearningProgram, string>;
+  plannedLearningSessions!: Table<PlannedLearningSession, string>;
+  learningProgress!: Table<LearningProgress, string>;
+  learningSessionLinks!: Table<LearningSessionLink, string>;
+  learningNotes!: Table<LearningNote, string>;
+  optionalStretchSessions!: Table<OptionalStretchSession, string>;
 
   constructor(name = 'lifeblock_db') {
     super(name);
@@ -59,6 +80,22 @@ export class LifeBlockDatabase extends Dexie {
       trackingSessions: '&id, userId, blockId, status, actualStartAt, [userId+status], [userId+actualStartAt]',
       syncQueue: '++seq, entityType, entityId, operation, createdAt, status',
       syncMeta: '&key',
+    });
+
+    // Version 2: Additive Learning Roadmap Extension (preserves all v1 stores & data)
+    this.version(2).stores({
+      userSettings: '&userId',
+      scheduleTemplates: '&id, userId, isDefault',
+      dailyBlocks: '&id, userId, plannedStartAt, status, [userId+plannedStartAt]',
+      trackingSessions: '&id, userId, blockId, status, actualStartAt, [userId+status], [userId+actualStartAt]',
+      syncQueue: '++seq, entityType, entityId, operation, createdAt, status',
+      syncMeta: '&key',
+      learningPrograms: '&id, userId, status',
+      plannedLearningSessions: '&id, userId, programId, activityId, plannedDate, status, [userId+plannedDate]',
+      learningProgress: '&id, userId, activityId, status, [userId+activityId]',
+      learningSessionLinks: '&id, userId, plannedSessionId, activityId, existingTrackingSessionId',
+      learningNotes: '&id, userId, activityId',
+      optionalStretchSessions: '&id, userId, programId, plannedDate, status',
     });
   }
 }

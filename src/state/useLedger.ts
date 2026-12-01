@@ -160,14 +160,19 @@ export function useLedger() {
   }, [userId, reloadAll]);
 
   const startBlock = useCallback(
-    async (block: DailyBlock | null, category: TrackingCategory) => {
+    async (
+      block: DailyBlock | null,
+      category: TrackingCategory
+    ): Promise<TrackingSession | null> => {
       setErrorBanner(null);
       try {
-        await repository.startBlockTracking({ userId, block, category });
+        const res = await repository.startBlockTracking({ userId, block, category });
         await reloadAll();
         void runSyncCycle(userId);
+        return res.session;
       } catch (err) {
         setErrorBanner(err instanceof Error ? err.message : 'Unable to start session.');
+        return null;
       }
     },
     [userId, reloadAll]

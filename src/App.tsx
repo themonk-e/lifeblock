@@ -1,24 +1,38 @@
 import React, { useState } from 'react';
 import {
   BarChart3,
+  BookOpen,
   Calendar,
   Clock,
+  GraduationCap,
   Infinity as InfinityIcon,
   Settings,
   X,
 } from 'lucide-react';
 import { getLocalDateKey } from './core/timezone';
 import { useLedger } from './state/useLedger';
+import { useLearning } from './features/learning/hooks/useLearning';
+import { LearningPage } from './features/learning/pages/LearningPage';
+import { CurriculumPage } from './features/learning/pages/CurriculumPage';
 import { TodayScreen } from './screens/TodayScreen';
 import { DashboardScreen } from './screens/DashboardScreen';
 import { HistoryScreen } from './screens/HistoryScreen';
 import { LifetimeScreen } from './screens/LifetimeScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 
-type TabId = 'today' | 'dashboard' | 'history' | 'lifetime' | 'settings';
+type TabId =
+  | 'today'
+  | 'learning'
+  | 'curriculum'
+  | 'dashboard'
+  | 'history'
+  | 'lifetime'
+  | 'settings';
 
 const NAV_ITEMS: Array<{ id: TabId; label: string; icon: React.ComponentType<{ className?: string }> }> = [
   { id: 'today', label: 'Today', icon: Clock },
+  { id: 'learning', label: 'Learning', icon: GraduationCap },
+  { id: 'curriculum', label: 'Curriculum', icon: BookOpen },
   { id: 'dashboard', label: 'Dashboard', icon: BarChart3 },
   { id: 'history', label: 'History', icon: Calendar },
   { id: 'lifetime', label: 'Lifetime', icon: InfinityIcon },
@@ -27,6 +41,13 @@ const NAV_ITEMS: Array<{ id: TabId; label: string; icon: React.ComponentType<{ c
 
 export function App() {
   const ledger = useLedger();
+  const learning = useLearning({
+    userId: ledger.userId,
+    settings: ledger.settings,
+    trackingSessions: ledger.sessions,
+    onStartFocusBlock: ledger.startBlock,
+    onCompleteActiveFocus: ledger.completeActive,
+  });
   const [activeTab, setActiveTab] = useState<TabId>('today');
   const [historyDate, setHistoryDate] = useState<string>(() =>
     getLocalDateKey(new Date().toISOString(), ledger.settings?.timezone ?? 'UTC')
@@ -111,12 +132,51 @@ export function App() {
               settings={ledger.settings}
               blocks={ledger.blocks}
               sessions={ledger.sessions}
-              onStartBlock={ledger.startBlock}
+              onStartBlock={async (b, c) => {
+                await ledger.startBlock(b, c);
+              }}
               onCompleteActive={ledger.completeActive}
               onInterruptActive={ledger.interruptActive}
               onSkipBlock={ledger.skipPlanned}
               onResumeBlock={ledger.resumeBlock}
               onEditSession={ledger.editSession}
+            />
+          )}
+
+          {activeTab === 'learning' && (
+            <LearningPage
+              program={learning.program}
+              todayKey={learning.todayKey}
+              plannedSessions={learning.plannedSessions}
+              progressList={learning.progressList}
+              sessionLinks={learning.sessionLinks}
+              trackingSessions={ledger.sessions}
+              notes={learning.notes}
+              analytics={learning.analytics}
+              activeConflictPrompt={learning.activeConflictPrompt}
+              onDismissConflict={learning.dismissConflictPrompt}
+              onConfirmSwitchSession={learning.confirmSwitchActiveSession}
+              onStartFocus={learning.startFocusForActivity}
+              onMarkStatus={learning.markActivityStatus}
+              onReschedule={learning.rescheduleSession}
+              onCarryForward={learning.carryForwardToToday}
+              onAddNote={learning.addActivityNote}
+              onUnlink={learning.unlinkSession}
+            />
+          )}
+
+          {activeTab === 'curriculum' && (
+            <CurriculumPage
+              plannedSessions={learning.plannedSessions}
+              progressList={learning.progressList}
+              sessionLinks={learning.sessionLinks}
+              trackingSessions={ledger.sessions}
+              notes={learning.notes}
+              onStartFocus={learning.startFocusForActivity}
+              onMarkStatus={learning.markActivityStatus}
+              onReschedule={learning.rescheduleSession}
+              onAddNote={learning.addActivityNote}
+              onUnlink={learning.unlinkSession}
             />
           )}
 
@@ -166,7 +226,7 @@ export function App() {
       </main>
 
       {/* Mobile Bottom Navigation */}
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t-2 border-ink bg-white grid grid-cols-5">
+      <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 border-t-2 border-ink bg-white flex overflow-x-auto">
         {NAV_ITEMS.map((item) => {
           const Icon = item.icon;
           const isActive = activeTab === item.id;
@@ -175,7 +235,7 @@ export function App() {
               key={item.id}
               type="button"
               onClick={() => setActiveTab(item.id)}
-              className={`flex flex-col items-center justify-center py-2.5 text-[10px] font-black uppercase ${
+              className={`flex-1 min-w-[64px] flex flex-col items-center justify-center py-2.5 text-[10px] font-black uppercase ${
                 isActive ? 'bg-primary text-white' : 'bg-white text-ink'
               }`}
             >

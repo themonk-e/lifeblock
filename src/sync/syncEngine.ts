@@ -6,6 +6,14 @@ import {
   TrackingSession,
   UserSettings,
 } from '../core/types';
+import {
+  LearningNote,
+  LearningProgram,
+  LearningProgress,
+  LearningSessionLink,
+  OptionalStretchSession,
+  PlannedLearningSession,
+} from '../features/learning/domain/learning.types';
 
 export interface SyncStatus {
   online: boolean;
@@ -297,6 +305,118 @@ async function pushQueueItem(
     return { conflict: null };
   }
 
+  if (item.entityType === 'learning_programs') {
+    const p = item.payload as unknown as LearningProgram;
+    const { error } = await supabase.from('learning_programs').upsert({
+      id: p.id,
+      user_id: userId,
+      name: p.name,
+      start_date: p.startDate,
+      end_date: p.endDate,
+      timezone: p.timezone,
+      total_core_hours: p.totalCoreHours,
+      weekly_core_hours: p.weeklyCoreHours,
+      curriculum_version: p.curriculumVersion,
+      status: p.status,
+      created_at: p.createdAt,
+      updated_at: p.updatedAt,
+    });
+    if (error) throw error;
+    return { conflict: null };
+  }
+
+  if (item.entityType === 'planned_learning_sessions') {
+    const s = item.payload as unknown as PlannedLearningSession;
+    const { error } = await supabase.from('planned_learning_sessions').upsert(
+      {
+        id: s.id,
+        user_id: userId,
+        program_id: s.programId,
+        activity_id: s.activityId,
+        planned_date: s.plannedDate,
+        planned_start_time: s.plannedStartTime,
+        planned_end_time: s.plannedEndTime,
+        planned_minutes: s.plannedMinutes,
+        status: s.status,
+        original_planned_date: s.originalPlannedDate,
+        is_manually_rescheduled: s.isManuallyRescheduled,
+        reschedule_reason: s.rescheduleReason,
+        created_at: s.createdAt,
+        updated_at: s.updatedAt,
+      },
+      { onConflict: 'user_id,activity_id,original_planned_date' }
+    );
+    if (error) throw error;
+    return { conflict: null };
+  }
+
+  if (item.entityType === 'learning_progress') {
+    const lp = item.payload as unknown as LearningProgress;
+    const { error } = await supabase.from('learning_progress').upsert(
+      {
+        id: lp.id,
+        user_id: userId,
+        activity_id: lp.activityId,
+        status: lp.status,
+        completed_at: lp.completedAt,
+        completion_notes: lp.completionNotes,
+        evidence_url: lp.evidenceUrl,
+        updated_at: lp.updatedAt,
+      },
+      { onConflict: 'user_id,activity_id' }
+    );
+    if (error) throw error;
+    return { conflict: null };
+  }
+
+  if (item.entityType === 'learning_session_links') {
+    const lnk = item.payload as unknown as LearningSessionLink;
+    const { error } = await supabase.from('learning_session_links').upsert(
+      {
+        id: lnk.id,
+        user_id: userId,
+        planned_session_id: lnk.plannedSessionId,
+        activity_id: lnk.activityId,
+        existing_tracking_session_id: lnk.existingTrackingSessionId,
+        linked_at: lnk.linkedAt,
+      },
+      { onConflict: 'user_id,existing_tracking_session_id' }
+    );
+    if (error) throw error;
+    return { conflict: null };
+  }
+
+  if (item.entityType === 'learning_notes') {
+    const n = item.payload as unknown as LearningNote;
+    const { error } = await supabase.from('learning_notes').upsert({
+      id: n.id,
+      user_id: userId,
+      activity_id: n.activityId,
+      note: n.note,
+      created_at: n.createdAt,
+      updated_at: n.updatedAt,
+    });
+    if (error) throw error;
+    return { conflict: null };
+  }
+
+  if (item.entityType === 'optional_stretch_sessions') {
+    const o = item.payload as unknown as OptionalStretchSession;
+    const { error } = await supabase.from('optional_stretch_sessions').upsert({
+      id: o.id,
+      user_id: userId,
+      program_id: o.programId,
+      activity_id: o.activityId,
+      planned_date: o.plannedDate,
+      planned_minutes: o.plannedMinutes,
+      actual_minutes: o.actualMinutes,
+      status: o.status,
+      updated_at: o.updatedAt,
+    });
+    if (error) throw error;
+    return { conflict: null };
+  }
+
   return { conflict: null };
 }
 
@@ -360,6 +480,85 @@ async function pullLatestFromServer(userId: string): Promise<void> {
         actualDurationSeconds: r.actual_duration_seconds,
         status: r.status,
         deviceId: r.device_id,
+        updatedAt: r.updated_at,
+      }))
+    );
+  }
+
+  // Pull Learning Extension tables (ignore if migration 002 not yet applied on remote)
+  const { data: lpData } = await supabase
+    .from('learning_progress')
+    .select('*')
+    .eq('user_id', userId);
+  if (lpData && lpData.length > 0) {
+    await db.learningProgress.bulkPut(
+      lpData.map((r) => ({
+        id: r.id,
+        userId: r.user_id,
+        activityId: r.activity_id,
+        status: r.status,
+        completedAt: r.completed_at,
+        completionNotes: r.completion_notes,
+        evidenceUrl: r.evidence_url,
+        updatedAt: r.updated_at,
+      }))
+    );
+  }
+
+  const { data: plsData } = await supabase
+    .from('planned_learning_sessions')
+    .select('*')
+    .eq('user_id', userId);
+  if (plsData && plsData.length > 0) {
+    await db.plannedLearningSessions.bulkPut(
+      plsData.map((r) => ({
+        id: r.id,
+        userId: r.user_id,
+        programId: r.program_id,
+        activityId: r.activity_id,
+        plannedDate: r.planned_date,
+        plannedStartTime: r.planned_start_time,
+        plannedEndTime: r.planned_end_time,
+        plannedMinutes: r.planned_minutes,
+        status: r.status,
+        originalPlannedDate: r.original_planned_date,
+        isManuallyRescheduled: r.is_manually_rescheduled,
+        rescheduleReason: r.reschedule_reason,
+        createdAt: r.created_at,
+        updatedAt: r.updated_at,
+      }))
+    );
+  }
+
+  const { data: linksData } = await supabase
+    .from('learning_session_links')
+    .select('*')
+    .eq('user_id', userId);
+  if (linksData && linksData.length > 0) {
+    await db.learningSessionLinks.bulkPut(
+      linksData.map((r) => ({
+        id: r.id,
+        userId: r.user_id,
+        plannedSessionId: r.planned_session_id,
+        activityId: r.activity_id,
+        existingTrackingSessionId: r.existing_tracking_session_id,
+        linkedAt: r.linked_at,
+      }))
+    );
+  }
+
+  const { data: notesData } = await supabase
+    .from('learning_notes')
+    .select('*')
+    .eq('user_id', userId);
+  if (notesData && notesData.length > 0) {
+    await db.learningNotes.bulkPut(
+      notesData.map((r) => ({
+        id: r.id,
+        userId: r.user_id,
+        activityId: r.activity_id,
+        note: r.note,
+        createdAt: r.created_at,
         updatedAt: r.updated_at,
       }))
     );
